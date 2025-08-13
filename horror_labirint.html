@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="UTF-8">
+<title>Horror Labirint</title>
+<style>
+    body { margin: 0; overflow: hidden; background: black; }
+    #overlay {
+        position: absolute;
+        top: 0; left: 0;
+        width: 100%; height: 100%;
+        background: rgba(0,0,0,0.9);
+        color: white;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        font-size: 24px;
+        cursor: pointer;
+        z-index: 10;
+    }
+    #jumpscare {
+        display: none;
+        position: fixed;
+        top: 0; left: 0; width: 100%; height: 100%;
+        background: black;
+        justify-content: center;
+        align-items: center;
+        z-index: 9999;
+    }
+    #jumpscare img {
+        max-width: 100%;
+        max-height: 100%;
+    }
+</style>
+</head>
+<body>
+
+<div id="overlay">Click oriunde pentru a începe jocul</div>
+<div id="jumpscare">
+    <img src="https://i.imgur.com/9cP3z9j.png">
+    <audio id="scream" src="https://www.myinstants.com/media/sounds/scream.mp3"></audio>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/js/controls/PointerLockControls.js"></script>
+
+<script>
+let scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000000);
+let camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+let renderer = new THREE.WebGLRenderer();
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// Lumini
+let ambientLight = new THREE.AmbientLight(0xffffff, 0.15);
+scene.add(ambientLight);
+let flashlight = new THREE.SpotLight(0xffffff, 1, 15, Math.PI/6, 0.5);
+scene.add(flashlight);
+scene.add(flashlight.target);
+
+// Podea
+let floorGeo = new THREE.PlaneGeometry(100, 100);
+let floorMat = new THREE.MeshStandardMaterial({ color: 0x222222 });
+let floor = new THREE.Mesh(floorGeo, floorMat);
+floor.rotation.x = -Math.PI/2;
+scene.add(floor);
+
+// Pereți
+let wallGeo = new THREE.BoxGeometry(2, 4, 2);
+let wallMat = new THREE.MeshStandardMaterial({ color: 0x4444ff });
+let walls = [];
+let wallPositions = [
+    [0,0],[2,0],[4,0],[6,0],
+    [6,2],[6,4],[4,4],[2,4],
+    [0,4],[-2,4],[-4,4],
+    [-4,2],[-4,0],[-4,-2],[-4,-4],
+    [-2,-4],[0,-4],[2,-4],[4,-4]
+];
+wallPositions.forEach(([x,z]) => {
+    let wall = new THREE.Mesh(wallGeo, wallMat);
+    wall.position.set(x, 2, z);
+    scene.add(wall);
+    walls.push(wall);
+});
+
+// Monstru
+let monsterGeo = new THREE.BoxGeometry(1.5, 3, 1.5);
+let monsterMat = new THREE.MeshStandardMaterial({ color: 0xff0000 });
+let monster = new THREE.Mesh(monsterGeo, monsterMat);
+monster.position.set(5, 1.5, -5);
+scene.add(monster);
+
+// Controale
+let controls = new THREE.PointerLockControls(camera, document.body);
+let velocity = new THREE.Vector3();
+let moveForward = false, moveBackward = false, moveLeft = false, moveRight = false, running = false;
+let speed = 5, runSpeed = 10;
+camera.position.set(0, 2, 0);
+
+// Overlay click
+document.getElementById("overlay").addEventListener("click", () => {
+    controls.lock();
+});
+controls.addEventListener("lock", () => {
+    document.getElementById("overlay").style.display = "none";
+});
+controls.addEventListener("unlock", () => {
+    document.getElementById("overlay").style.display = "flex";
+});
+
+// Tastatură
+document.addEventListener("keydown", e => {
+    if (e.code === "KeyW") moveForward = true;
+    if (e.code === "KeyS") moveBackward = true;
+    if (e.code === "KeyA") moveLeft = true;
+    if (e.code === "KeyD") moveRight = true;
+    if (e.code === "ShiftLeft") running = true;
+});
+document.addEventListener("keyup", e => {
+    if (e.code === "KeyW") moveForward = false;
+    if (e.code === "KeyS") moveBackward = false;
+    if (e.code === "KeyA") moveLeft = false;
+    if (e.code === "KeyD") moveRight = false;
+    if (e.code === "ShiftLeft") running = false;
+});
+
+// Jumpscare
+let jumpscareDiv = document.getElementById("jumpscare");
+let scream = document.getElementById("scream");
+function triggerJumpscare() {
+    jumpscareDiv.style.display = "flex";
+    scream.play();
+    controls.unlock();
+}
+
+// Coliziune
+function checkCollision(newPos) {
+    for (let wall of walls) {
+        if (newPos.distanceTo(wall.position) < 1.5) return true;
+    }
+    return false;
+}
+
+// Loop
+let clock = new THREE.Clock();
+function animate() {
+    requestAnimationFrame(animate);
+    let delta = clock.getDelta();
+    velocity.set(0, 0, 0);
+    let currentSpeed = running ? runSpeed : speed;
+
+    if (moveForward) velocity.z -= currentSpeed * delta;
+    if (moveBackward) velocity.z += currentSpeed * delta;
+    if (moveLeft) velocity.x -= currentSpeed * delta;
+    if (moveRight) velocity.x += currentSpeed * delta;
+
+    let newPos = camera.position.clone();
+    controls.moveRight(velocity.x);
+    controls.moveForward(velocity.z);
+    flashlight.position.copy(camera.position);
+    flashlight.target.position.copy(camera.position).add(controls.getDirection(new THREE.Vector3()).multiplyScalar(5));
+
+    if (checkCollision(camera.position)) {
+        camera.position.copy(newPos);
+    }
+
+    let dx = camera.position.x - monster.position.x;
+    let dz = camera.position.z - monster.position.z;
+    let dist = Math.sqrt(dx*dx + dz*dz);
+    if (dist > 1) {
+        monster.position.x += (dx / dist) * delta * 2;
+        monster.position.z += (dz / dist) * delta * 2;
+    } else {
+        triggerJumpscare();
+    }
+
+    renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
+
